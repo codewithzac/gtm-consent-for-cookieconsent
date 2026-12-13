@@ -90,7 +90,11 @@ You likely want to have mappings similar to the following (but check your Cookie
 | Ad User Data       | marketing     |
 | Ad Personalization | marketing     |
 | Analytics Storage  | analytics     |
-| Strictly Necessary | necessary     |
+| Security Storage   | necessary     |
+
+After initialisation, a mapped category with `readOnly: true` is always granted. For other categories, the template follows CookieConsent’s accepted categories. Setting `enabled: true` alone does not grant optional consent before an opt-in decision.
+
+The optional `consent_update` event includes `consent_id`, the original decision time (`consent_timestamp`) and the most recent decision time (`last_consent_timestamp`).
 
 >[!WARNING]
 >If there are mismatches between the tag configuration and CookieConsent configuration, weird behaviour is almost guaranteed..

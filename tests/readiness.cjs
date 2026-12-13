@@ -19,10 +19,10 @@ function page(ready, accepted, valid) {
     callInWindow: name => {
       assert(ready);
       return {
-        'CookieConsent.getConfig': {marketing: {}, analytics: {}},
+        'CookieConsent.getConfig': {marketing: {enabled:true}, analytics: {enabled:true}, necessary: {enabled:true, readOnly:true}},
         'CookieConsent.getUserPreferences': {acceptedCategories: accepted},
         'CookieConsent.validConsent': valid,
-        'CookieConsent.getCookie': {consentId: 'test'}
+        'CookieConsent.getCookie': {consentId: 'test', consentTimestamp: 'original', lastConsentTimestamp: 'latest'}
       }[name];
     },
     getType: x => Array.isArray(x) ? 'array' : typeof x,
@@ -36,6 +36,8 @@ function page(ready, accepted, valid) {
     api.copyFromDataLayer = () => event;
     run(k => api[k], {
       consentMapping: [
+        {gtmCategory:'security_storage', ccCategory:'necessary'},
+        {gtmCategory:'strictly_necessary', ccCategory:'necessary'},
         {gtmCategory:'ad_storage', ccCategory:'marketing'},
         {gtmCategory:'analytics_storage', ccCategory:'analytics'}
       ],
@@ -46,7 +48,7 @@ function page(ready, accepted, valid) {
     assert.equal(done, 1);
   }
   fire('gtm.init_consent');
-  assert.deepEqual(defaults, [{ad_storage:'denied',analytics_storage:'denied',wait_for_update:500}]);
+  assert.deepEqual(defaults, [{ad_storage:'denied',analytics_storage:'denied',security_storage:'denied',wait_for_update:500}]);
   assert.equal(updates.length, ready ? 1 : 0);
   return {fire, defaults, updates, events, set(categories, choice) {
     ready = true; accepted = categories; valid = choice;
@@ -54,6 +56,9 @@ function page(ready, accepted, valid) {
 }
 
 (async () => {
+  const optIn = page(true, [], false);
+  assert.deepEqual(optIn.updates, [{ad_storage:'denied', analytics_storage:'denied', security_storage:'granted'}]);
+  assert.equal(optIn.events.length, 0);
   const early = page(true, ['analytics'], true);
   early.fire('cookieconsent_ready');
   assert.equal(early.updates.length, 1);
@@ -63,7 +68,7 @@ function page(ready, accepted, valid) {
   late.set([], false);
   late.fire('cookieconsent_ready');
   late.fire('cookieconsent_ready');
-  assert.deepEqual(late.updates, [{ad_storage:'denied',analytics_storage:'denied'}]);
+  assert.deepEqual(late.updates, [{ad_storage:'denied',analytics_storage:'denied',security_storage:'granted'}]);
   assert.equal(late.events.length, 0);
   late.set([], true);
   late.fire('onFirstConsent');
@@ -78,6 +83,8 @@ function page(ready, accepted, valid) {
   assert.equal(late.updates[2].ad_storage, 'denied');
   assert.equal(late.defaults.length, 1);
   assert.equal(late.events.length, 3);
+  assert.equal(late.events[1].consent_timestamp, 'original');
+  assert.equal(late.events[1].last_consent_timestamp, 'latest');
   const optOut = page(true, ['analytics'], false);
   assert.equal(optOut.updates[0].analytics_storage, 'granted');
   console.log('Readiness tests passed');

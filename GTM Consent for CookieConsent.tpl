@@ -30,7 +30,7 @@ ___TEMPLATE_PARAMETERS___
       {
         "type": "LABEL",
         "name": "consentMappingDescription",
-        "displayName": "Map each of the standard GTM consent types that you\u0027re using to the category specified in the CookieConsent configuration.\u003cbr\u003eIf you\u0027ve specified a necessary / read only category in CookieConsent, map this as \u003cstrong\u003eStrictly Necessary\u003c/strong\u003e."
+        "displayName": "Map each Google consent type to a CookieConsent category. Read-only categories are granted once CookieConsent is ready. Strictly Necessary is retained for compatibility and has no effect."
       },
       {
         "type": "SIMPLE_TABLE",
@@ -229,8 +229,9 @@ function synchronise() {
   const state = {};
   let changed = !previous;
   mappings.forEach(m => {
-    const granted = categories[m.ccCategory] &&
-      prefs.acceptedCategories.indexOf(m.ccCategory) !== -1;
+    const category = categories[m.ccCategory];
+    const granted = category && (category.readOnly === true ||
+      prefs.acceptedCategories.indexOf(m.ccCategory) !== -1);
     state[m.gtmCategory] = granted ? 'granted' : 'denied';
     if (previous && previous[m.gtmCategory] !== state[m.gtmCategory]) changed = true;
   });
@@ -244,7 +245,8 @@ function synchronise() {
     const message = {
       event: data.onUpdate,
       consent_id: cookie.consentId,
-      consent_timestamp: cookie.consentTimestamp
+      consent_timestamp: cookie.consentTimestamp,
+      last_consent_timestamp: cookie.lastConsentTimestamp
     };
     mappings.forEach(m => { message[m.gtmCategory] = state[m.gtmCategory]; });
     createQueue('dataLayer')(message);
