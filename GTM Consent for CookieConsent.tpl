@@ -22,44 +22,6 @@ ___TEMPLATE_PARAMETERS___
 
 [
   {
-    "type": "SELECT",
-    "name": "mode",
-    "displayName": "Default Consent Mode",
-    "macrosInSelect": false,
-    "selectItems": [
-      {
-        "value": "opt-in",
-        "displayValue": "Opt In (GDPR, LGPD)"
-      },
-      {
-        "value": "opt-out",
-        "displayValue": "Opt Out (CPRA, ROW)"
-      }
-    ],
-    "simpleValueType": true,
-    "valueValidators": [
-      {
-        "type": "NON_EMPTY"
-      }
-    ],
-    "alwaysInSummary": true,
-    "help": "If the consent cookie or configuration isn\u0027t available, this setting determines whether consent is \u003cstrong\u003egranted\u003c/strong\u003e (opt-out) or \u003cstrong\u003edenied\u003c/strong\u003e (opt-in) by default."
-  },
-  {
-    "type": "TEXT",
-    "name": "cookie_name",
-    "displayName": "Consent Cookie Name",
-    "simpleValueType": true,
-    "defaultValue": "cc_cookie",
-    "valueValidators": [
-      {
-        "type": "NON_EMPTY"
-      }
-    ],
-    "alwaysInSummary": true,
-    "help": "The name of the consent cookie - defaults to \u003cstrong\u003ecc_cookie\u003c/strong\u003e."
-  },
-  {
     "type": "GROUP",
     "name": "consentMappingGroup",
     "displayName": "Consent Type Mappings",
@@ -192,13 +154,6 @@ ___TEMPLATE_PARAMETERS___
     "subParams": [
       {
         "type": "CHECKBOX",
-        "name": "use_local_storage",
-        "checkboxText": "Use localStorage Instead of a Cookie",
-        "simpleValueType": true,
-        "help": "Check this if you have enabled the cookie.useLocalStorage flag in your CookieConsent configuration. If using this option, the cookie.name setting \u003cstrong\u003emust\u003c/strong\u003e be left as the default (cc_cookie)."
-      },
-      {
-        "type": "CHECKBOX",
         "name": "url_passthrough",
         "checkboxText": "Pass Ad Click Information Through URLs (url_passthrough)",
         "simpleValueType": true,
@@ -216,7 +171,7 @@ ___TEMPLATE_PARAMETERS___
         "name": "wait_for_update",
         "displayName": "Wait for Update",
         "simpleValueType": true,
-        "defaultValue": 0,
+        "defaultValue": 500,
         "help": "Set this to a number above 0 to wait for an \u003cstrong\u003eUpdate\u003c/strong\u003e command before firing Google tags that have been queued up - measured in milliseconds.",
         "valueValidators": [
           {
@@ -233,177 +188,70 @@ ___TEMPLATE_PARAMETERS___
 
 ___SANDBOXED_JS_FOR_WEB_TEMPLATE___
 
-// GTM template constants
-const log = require('logToConsole');
-const callInWindow = require('callInWindow');
-const createQueue = require('createQueue');
-const copyFromDataLayer = require('copyFromDataLayer');
-const JSON = require('JSON');
-const Object = require('Object');
-const getType = require('getType');
-const getTime = require('getTimestampMillis');
-const isConsentGranted = require('isConsentGranted');
+const call = require('callInWindow');
+const copyFromWindow = require('copyFromWindow');
+const event = require('copyFromDataLayer')('event');
+const storage = require('templateStorage');
+const setDefaults = require('setDefaultConsentState');
+const update = require('updateConsentState');
 const gtagSet = require('gtagSet');
-const updateConsentState = require('updateConsentState');
-const setDefaultConsentState = require('setDefaultConsentState');
-const getCookieValues = require('getCookieValues');
-const localStorage = require('localStorage');
+const createQueue = require('createQueue');
+const getType = require('getType');
+const makeNumber = require('makeNumber');
 
-// Consent template constants
-const consentConfig = callInWindow('CookieConsent.getConfig');
-const dataLayerPush = createQueue('dataLayer');
-const eventName = copyFromDataLayer('event');
-log('Event triggering consent evaluation: ' + eventName);
+const first = event === data.onFirstConsent;
+const change = event === data.onChange;
+const mappings = (data.consentMapping || []).filter(m => m.gtmCategory !== 'strictly_necessary');
 
-// Event constants
-const onFirstConsent = data.onFirstConsent;
-const onChange = data.onChange;
-const onUpdateEnabled = data.onUpdateEnabled;
-const onUpdate = data.onUpdate;
-
-// Function to validate user consent
-function validateConsent(string) {
-  const j = JSON.parse(string);
-
-  if (!j) {
-    log('Consent object cannot be parsed! We received: ' + string);
-    return false;
-  }
-
-  if (j &&
-      getType(j.categories) == 'array' &&
-      getType(j.services) == 'object' &&
-      getType(j.consentId) == 'string' &&
-      getType(j.consentTimestamp) == 'string' &&
-      getTime() < j.expirationTime) {
-    log('Valid consent object found, contents: ' + string);
-    return true;
-  } else {
-    log('Invalid consent object found, contents: ' + string);
-    // CookieConsent attempts to apply consent preferences, even if the consent object is malformed.
-    // Force a reset so consent is requested again on the next page, then fall back to default consent.
-    callInWindow('CookieConsent.reset', true);
-    return false;
-  }
-}
-
-// Function to map consent JSON object to configured GTM consent types
-function mapConsent(object) {
-  let consentObj = {};
-
-  // Find any category marked as strictly necessary
-  let necessary = '';
-  data.consentMapping.forEach(mapping => {
-    if (mapping.gtmCategory == 'strictly_necessary') {
-      necessary = mapping.ccCategory;
-    }
-  });
-
-  // Categories from the consent object
-  const defined = Object.keys(object.services).filter(item => item !== necessary);
-  const accepted = object.categories.filter(item => item !== necessary);
-  const rejected = defined.filter(item => accepted.indexOf(item) == -1);
-
-  // Create mapping for accepted categories
-  accepted.forEach(category => {
-    data.consentMapping.forEach(mapping => {
-      if (mapping.ccCategory == category) {
-        consentObj[mapping.gtmCategory] = 'granted';
-      }
+function synchronise() {
+  if (!mappings.length) return;
+  if (!storage.getItem('defaults')) {
+    const defaults = {};
+    mappings.forEach(m => { defaults[m.gtmCategory] = 'denied'; });
+    const wait = makeNumber(data.wait_for_update);
+    if (wait > 0) defaults.wait_for_update = wait;
+    setDefaults(defaults);
+    storage.setItem('defaults', true);
+    gtagSet({
+      url_passthrough: data.url_passthrough || false,
+      ads_data_redaction: data.ads_data_redaction || false
     });
+  }
+
+  if (!first && !change && copyFromWindow('cookieConsentReady') !== true) return;
+  const valid = call('CookieConsent.validConsent');
+  const prefs = call('CookieConsent.getUserPreferences');
+  const categories = call('CookieConsent.getConfig', 'categories');
+  if (getType(valid) !== 'boolean' || !prefs ||
+      getType(prefs.acceptedCategories) !== 'array' || !categories) return;
+
+  const previous = storage.getItem('last');
+  const state = {};
+  let changed = !previous;
+  mappings.forEach(m => {
+    const granted = categories[m.ccCategory] &&
+      prefs.acceptedCategories.indexOf(m.ccCategory) !== -1;
+    state[m.gtmCategory] = granted ? 'granted' : 'denied';
+    if (previous && previous[m.gtmCategory] !== state[m.gtmCategory]) changed = true;
   });
-
-  // Create mapping for rejected categories
-  rejected.forEach(category => {
-    data.consentMapping.forEach(mapping => {
-      if (mapping.ccCategory == category) {
-        consentObj[mapping.gtmCategory] = 'denied';
-      }
-    });
-  });
-
-  // Determine the number of differences between current consent state and what we're about to set
-  // Don't attempt to read current consent state at consent initialisation - this causes errors!
-  let consentChanges = 0;
-  if (eventName != 'gtm.init_consent') {
-    for (let i=0; i<Object.keys(consentObj).length; i++) {
-      // Consent granted
-      if (Object.values(consentObj)[i] == 'granted') {
-        if (!isConsentGranted(Object.keys(consentObj)[i])) {
-          consentChanges++;
-        }
-      }
-      // Consent denied
-      if (Object.values(consentObj)[i] == 'denied') {
-        if (isConsentGranted(Object.keys(consentObj)[i])) {
-          consentChanges++;
-        }
-      }
-    }
+  if (changed) {
+    storage.setItem('last', state);
+    update(state);
   }
 
-  log('Setting updated consent using data from the consent object: ' + JSON.stringify(consentObj));
-  updateConsentState(consentObj);
-
-  // If enabled - trigger consent update dataLayer event for:
-  // - the "onFirstConsent" CookieConsent event, or
-  // - the "onChange" CookieConsent event (if there are changes)
-  if (onUpdateEnabled) {
-    if ((eventName == onFirstConsent) || (eventName == onChange && consentChanges > 0)) {
-      log(eventName == onFirstConsent ?
-        'First consent - triggering ' + onUpdate + ' event' :
-        'Consent changed (' + consentChanges + ' changes)  - triggering ' + onUpdate + ' event');
-      consentObj.event = onUpdate;
-      consentObj.consent_id = object.consentId;
-      consentObj.consent_timestamp = object.consentTimestamp;    
-      dataLayerPush(consentObj);
-    }
+  if (valid && data.onUpdateEnabled && (first || (change && changed))) {
+    const cookie = call('CookieConsent.getCookie') || {};
+    const message = {
+      event: data.onUpdate,
+      consent_id: cookie.consentId,
+      consent_timestamp: cookie.consentTimestamp
+    };
+    mappings.forEach(m => { message[m.gtmCategory] = state[m.gtmCategory]; });
+    createQueue('dataLayer')(message);
   }
-  return true;
 }
 
-// Function to map default consent to configured GTM consent types
-// Prefer mode from CookieConsent config if available
-function mapDefault() {
-  const source = consentConfig ? 'CookieConsent' : 'tag';
-  const mode = consentConfig ? consentConfig.mode : data.mode;
-  const consentObj = data.consentMapping.reduce((obj, mapping) => {
-    if (mapping.gtmCategory != 'strictly_necessary') {
-      obj[mapping.gtmCategory] = mode == 'opt-out' ? 'granted' : 'denied';
-    }
-    return obj;
-  }, {});
-  
-  if (data.wait_for_update > 0) {
-    consentObj.wait_for_update = data.wait_for_update;
-  }
-
-  log('Setting default consent using ' + source + ' configuration, mode is ' + mode + ': ' + JSON.stringify(consentObj));
-  setDefaultConsentState(consentObj);
-  return true;
-}
-
-// Set advanced settings
-gtagSet({
-  url_passthrough: data.url_passthrough || false,
-  ads_data_redaction: data.ads_data_redaction || false
-});
-
-// Configure consent:
-// 1. Try to read / validate / map consent string first, then use that to update consent
-// 2. If any of the above fails, fall back to default consent
-const consentString = data.use_local_storage ? localStorage.getItem('cc_cookie') : getCookieValues(data.cookie_name)[0];
-
-const hasValidConsent = 
-  getType(consentString) == 'string' && 
-  validateConsent(consentString) &&
-  mapConsent(JSON.parse(consentString));
-
-if (!hasValidConsent) {
-  mapDefault();
-}
-
-// Call data.gtmOnSuccess when the tag is finished.
+synchronise();
 data.gtmOnSuccess();
 
 
@@ -682,27 +530,6 @@ ___WEB_PERMISSIONS___
   {
     "instance": {
       "key": {
-        "publicId": "get_cookies",
-        "versionId": "1"
-      },
-      "param": [
-        {
-          "key": "cookieAccess",
-          "value": {
-            "type": 1,
-            "string": "any"
-          }
-        }
-      ]
-    },
-    "clientAnnotations": {
-      "isEditedByUser": true
-    },
-    "isRequired": true
-  },
-  {
-    "instance": {
-      "key": {
         "publicId": "access_globals",
         "versionId": "1"
       },
@@ -813,7 +640,7 @@ ___WEB_PERMISSIONS___
                 "mapValue": [
                   {
                     "type": 1,
-                    "string": "CookieConsent.reset"
+                    "string": "CookieConsent.getUserPreferences"
                   },
                   {
                     "type": 8,
@@ -826,6 +653,123 @@ ___WEB_PERMISSIONS___
                   {
                     "type": 8,
                     "boolean": true
+                  }
+                ]
+              },
+              {
+                "type": 3,
+                "mapKey": [
+                  {
+                    "type": 1,
+                    "string": "key"
+                  },
+                  {
+                    "type": 1,
+                    "string": "read"
+                  },
+                  {
+                    "type": 1,
+                    "string": "write"
+                  },
+                  {
+                    "type": 1,
+                    "string": "execute"
+                  }
+                ],
+                "mapValue": [
+                  {
+                    "type": 1,
+                    "string": "CookieConsent.validConsent"
+                  },
+                  {
+                    "type": 8,
+                    "boolean": false
+                  },
+                  {
+                    "type": 8,
+                    "boolean": false
+                  },
+                  {
+                    "type": 8,
+                    "boolean": true
+                  }
+                ]
+              },
+              {
+                "type": 3,
+                "mapKey": [
+                  {
+                    "type": 1,
+                    "string": "key"
+                  },
+                  {
+                    "type": 1,
+                    "string": "read"
+                  },
+                  {
+                    "type": 1,
+                    "string": "write"
+                  },
+                  {
+                    "type": 1,
+                    "string": "execute"
+                  }
+                ],
+                "mapValue": [
+                  {
+                    "type": 1,
+                    "string": "CookieConsent.getCookie"
+                  },
+                  {
+                    "type": 8,
+                    "boolean": false
+                  },
+                  {
+                    "type": 8,
+                    "boolean": false
+                  },
+                  {
+                    "type": 8,
+                    "boolean": true
+                  }
+                ]
+              },
+              {
+                "type": 3,
+                "mapKey": [
+                  {
+                    "type": 1,
+                    "string": "key"
+                  },
+                  {
+                    "type": 1,
+                    "string": "read"
+                  },
+                  {
+                    "type": 1,
+                    "string": "write"
+                  },
+                  {
+                    "type": 1,
+                    "string": "execute"
+                  }
+                ],
+                "mapValue": [
+                  {
+                    "type": 1,
+                    "string": "cookieConsentReady"
+                  },
+                  {
+                    "type": 8,
+                    "boolean": true
+                  },
+                  {
+                    "type": 8,
+                    "boolean": false
+                  },
+                  {
+                    "type": 8,
+                    "boolean": false
                   }
                 ]
               }
@@ -861,80 +805,6 @@ ___WEB_PERMISSIONS___
               {
                 "type": 1,
                 "string": "event"
-              }
-            ]
-          }
-        }
-      ]
-    },
-    "clientAnnotations": {
-      "isEditedByUser": true
-    },
-    "isRequired": true
-  },
-  {
-    "instance": {
-      "key": {
-        "publicId": "logging",
-        "versionId": "1"
-      },
-      "param": [
-        {
-          "key": "environments",
-          "value": {
-            "type": 1,
-            "string": "debug"
-          }
-        }
-      ]
-    },
-    "clientAnnotations": {
-      "isEditedByUser": true
-    },
-    "isRequired": true
-  },
-  {
-    "instance": {
-      "key": {
-        "publicId": "access_local_storage",
-        "versionId": "1"
-      },
-      "param": [
-        {
-          "key": "keys",
-          "value": {
-            "type": 2,
-            "listItem": [
-              {
-                "type": 3,
-                "mapKey": [
-                  {
-                    "type": 1,
-                    "string": "key"
-                  },
-                  {
-                    "type": 1,
-                    "string": "read"
-                  },
-                  {
-                    "type": 1,
-                    "string": "write"
-                  }
-                ],
-                "mapValue": [
-                  {
-                    "type": 1,
-                    "string": "cc_cookie"
-                  },
-                  {
-                    "type": 8,
-                    "boolean": true
-                  },
-                  {
-                    "type": 8,
-                    "boolean": false
-                  }
-                ]
               }
             ]
           }
