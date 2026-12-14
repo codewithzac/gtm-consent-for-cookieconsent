@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const tpl = fs.readFileSync(path.join(__dirname, '../GTM Consent for CookieConsent.tpl'), 'utf8');
+const tpl = fs.readFileSync(path.join(__dirname, '../template.tpl'), 'utf8');
 const section = name => tpl.split('___' + name + '___')[1].split('___')[0];
 const run = new Function('require', 'data', section('SANDBOXED_JS_FOR_WEB_TEMPLATE'));
 const fields = JSON.parse(section('TEMPLATE_PARAMETERS'));

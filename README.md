@@ -1,32 +1,16 @@
-# gtm-consent-for-cookieconsent
-A GTM tag template to set the standard GTM consent types using CookieConsent user preferences.
+# GTM Consent for CookieConsent
 
-## Introduction
-This template is designed to make it very easy to honour user consent preferences set via [CookieConsent by Orest Bida](https://cookieconsent.orestbida.com/) in a Google Tag Manager container.
-
->[!NOTE]
->Before using this template, you need to have CookieConsent up and running on your website *first*, with all of the consent categories already configured - this template doesn't load any of the JS or CSS for the consent manager!
-
-## Download Template file
-Either:
-- Click the **<> Code** button above, select **Download ZIP**, or
-- Go to the latest release in **Releases** on the right, then download the latest **Source code (zip)**
-
-Extract the ZIP file, then find the `GTM Consent for CookieConsent.tpl` file within.
+Use this Google Tag Manager web tag to synchronise Google Consent Mode with [CookieConsent](https://cookieconsent.orestbida.com/) 3.2.0 or later. CookieConsent selects the effective categories, including any native Global Privacy Control (GPC) restrictions. The template maps those categories to Google consent types.
 
 ## Installation
-1. Go to your GTM container
-2. Navigate to the **Templates** menu, then click the **New** button in the Tag Templates box
-3. Click the **...** menu at the top-right, then select **Import**
-4. Choose the `GTM Consent for CookieConsent.tpl` file from before, then wait for it to import
-5. Click the **Save** button at the top-right, then click **X** at the top-left to return to the main GTM interface
 
-## Configure GTM container for consent
-If you haven't already done so, you need to configure your GTM container for consent mode:
-1. Navigate to the **Admin** tab
-2. Select **Container Settings** on the right
-3. Ensure **Enable consent overview** is checked
-4. Click the **Save** button at the top-right if you needed to check this box
+1. Download [template.tpl](template.tpl) using **Download raw file** on GitHub. In a ZIP archive the file is at the repository root.
+2. In a test workspace, open **Templates**. Under **Tag Templates**, select **New** or open your existing GTM Consent for CookieConsent template to upgrade it.
+3. Choose **⋮ → Import**, select `template.tpl` and check the permissions. In **Tests**, run all 20 scenarios. Save in the workspace.
+4. Follow the integration and trigger steps below before publishing. On upgrades, verify existing category mappings and custom event names. The old **Strictly Necessary** row is retained for compatibility and writes no consent type.
+5. Verify the result in Preview. **Admin → Container Settings → Enable consent overview** is optional.
+
+The template does not install CookieConsent. It uses the default `window.dataLayer` and the global `window.CookieConsent` API. WordPress is optional. If you already have decision callbacks, add the event pushes inside them and preserve any other integrations.
 
 ## Create Consent Events trigger
 The default Consent Initialisation trigger already exists, but you also need to be able to react to consent events:
@@ -97,7 +81,7 @@ After initialisation, a mapped category with `readOnly: true` is always granted.
 The optional `consent_update` event includes `consent_id`, the original decision time (`consent_timestamp`) and the most recent decision time (`last_consent_timestamp`).
 
 >[!WARNING]
->If there are mismatches between the tag configuration and CookieConsent configuration, weird behaviour is almost guaranteed..
+>Use the exact category keys from your configuration, including spelling and case. A missing key leaves the mapped consent type denied.
 
 5. Click into **Triggering**, then select *BOTH* `Consent Events` and `Consent Initialisation - All Pages`
 6. Click the **Add** button at the top-right
@@ -113,7 +97,7 @@ Use one consent tag per container with all mappings, both input triggers and **O
 | `consent_ready` | Template | Run downstream checks once per page after the initial Google consent update, including when all types remain denied. |
 | `consent_update` | Template | Respond to the first explicit decision or a later change to mapped consent. Restoring a saved choice does not generate this event. |
 
-Both output events are independently configurable under **Consent Events**. When upgrading, check that **Enable Consent Ready Events** is selected and review existing custom event triggers for collisions. Both events carry the mapped Google states, the active CookieConsent profile’s `consent_mode` (`opt-in` or `opt-out`) and the boolean `consent_explicit`. Mode describes the profile, not the visitor’s choice.
+Both output events are independently configurable under **Consent Events**. When upgrading, check that **Enable consent ready events** is selected and review existing custom event triggers for collisions. Both events carry the mapped Google states, the active CookieConsent profile’s `consent_mode` (`opt-in` or `opt-out`) and the boolean `consent_explicit`. Mode describes the profile, not the visitor’s choice.
 
 When CookieConsent reports a valid choice, both events also include `consent_id`, `consent_timestamp` and `last_consent_timestamp`. This includes a saved rejection. With no valid choice, including GPC-only defaults, the template omits all three fields. A returning visitor’s ID can appear on every page. Check the relevant consent types before sending any data to a destination. Use `consent_update` alone to log new decisions without counting page loads.
 
@@ -136,4 +120,15 @@ For logging a visitor decision, use only `consent_update`. For single-page apps,
 
 ## Verify readiness in Tag Assistant
 
-Consent Initialisation sets denied defaults for mapped Google types. Set Wait for Update to 500 ms when upgrading an existing tag that used zero. Later updates still apply after the wait expires. Check both load orders, including a delay over 500 ms. Expect one initial update even when all defaults remain denied. Readiness never emits `consent_update`. Test returning preferences, GPC without a banner, first consent and withdrawal. A category missing from a regional profile stays denied. Strictly Necessary is a legacy marker and does not write a Google consent type.
+Consent Initialisation sets denied defaults for mapped Google types. Set Wait for update to 500 ms when upgrading an existing tag that used zero. Later updates still apply after the wait expires. Check both load orders, including a delay over 500 ms. Expect one initial update even when all defaults remain denied. Readiness never emits `consent_update`. Test returning preferences, GPC without a banner, first consent and withdrawal. A category missing from a regional profile stays denied. Strictly Necessary is a legacy marker and does not write a Google consent type.
+
+
+## Permissions and data
+
+The template requests write access to the seven supported Google consent types and the two Google settings for URL passthrough and ads data redaction. It reads the current event and readiness flag, calls CookieConsent’s configuration, preference, validity and cookie APIs, and uses the data layer to publish optional events. It makes no network requests and has no direct cookie or local storage permissions. Other tags can read the decision metadata pushed to the data layer.
+
+## Testing and support
+
+Run `node tests/readiness.cjs` with Node.js 18 or later for the multi-event regression suite. The embedded scenarios run separately in the GTM Template Editor. See [the release checklist](TODO.md) for Preview and Gallery checks.
+
+[Report an issue](https://github.com/codewithzac/gtm-consent-for-cookieconsent/issues) with the template revision, CookieConsent version, browser, profile mode and a redacted event sequence. Remove consent identifiers and other visitor data before sharing.
