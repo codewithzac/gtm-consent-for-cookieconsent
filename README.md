@@ -123,12 +123,14 @@ Keep the Google tag on **Initialisation – All Pages** with its built-in consen
 
 ### Tags that must wait for granted consent
 
-A regular **All Pages** trigger can run before preferences are available. The 500 ms wait does not defer every GTM tag. For a tag that should run once per full page after consent is granted, try the following in Preview.
+A regular **All Pages** trigger can run before preferences are available. The 500 ms wait does not defer every GTM tag. For a tag that should run at most once per full page, check the following setup in Preview.
 
 1. Create a **Custom Event** trigger with **Use regex matching** and `^(consent_ready|consent_update)$`. Adjust for renamed events and enable both outputs.
 2. Replace the downstream tag's All Pages trigger with this trigger. Under **Consent Settings**, require the relevant consent types, such as `analytics_storage`. Choose **Once per page** on this downstream tag.
 3. If a recorded decision is required, also add a **Some Custom Events** condition requiring a Data Layer Variable named `consent_explicit` to equal `true`. Keep the consent checks from step 2.
-4. Verify the actual tag fires once for a returning grant, stays blocked on denial and can fire on a later grant in the same page. Confirm subsequent changes do not duplicate the page view. Check the network request as well as the trigger.
+
+> [!IMPORTANT]
+> With **Additional Consent Checks**, GTM currently treats **Once per page** as **Evaluate once per page**. If the trigger matches on `consent_ready` while the required consent is denied, GTM blocks the tag. A later grant on `consent_update` won’t cause the tag to fire on that page. On the next full page load, GTM evaluates the tag again and it can fire if the trigger matches and consent is granted.
 
 For logging a visitor decision, use only `consent_update`. For single-page apps, handle subsequent virtual page views separately.
 
