@@ -73,7 +73,7 @@ ___TEMPLATE_PARAMETERS___
               },
               {
                 "value": "strictly_necessary",
-                "displayValue": "Strictly Necessary"
+                "displayValue": "Strictly Necessary (deprecated)"
               }
             ],
             "isUnique": true,
@@ -121,6 +121,29 @@ ___TEMPLATE_PARAMETERS___
         "simpleValueType": true,
         "defaultValue": "onChange",
         "help": "The name for the dataLayer event triggered by the CookieConsent \u003ca href\u003d\"https://cookieconsent.orestbida.com/advanced/callbacks-events.html#onchange\" target\u003d\"_blank\"\u003eonChange\u003c/a\u003e event."
+      },
+      {
+        "type": "CHECKBOX",
+        "name": "onReadyEnabled",
+        "checkboxText": "Enable Consent Ready Events",
+        "simpleValueType": true,
+        "defaultValue": true,
+        "help": "Queue one event after the first successful consent synchronisation on this page."
+      },
+      {
+        "type": "TEXT",
+        "name": "onReady",
+        "displayName": "Consent Ready Event Name",
+        "simpleValueType": true,
+        "defaultValue": "consent_ready",
+        "help": "If consent ready events are enabled, choose a name for the event.",
+        "enablingConditions": [
+          {
+            "paramName": "onReadyEnabled",
+            "paramValue": true,
+            "type": "EQUALS"
+          }
+        ]
       },
       {
         "type": "CHECKBOX",
@@ -203,15 +226,44 @@ const first = event === data.onFirstConsent;
 const change = event === data.onChange;
 const mappings = (data.consentMapping || []).filter(m => m.gtmCategory !== 'strictly_necessary');
 
+const readyName = data.onReady === undefined ? 'consent_ready' : data.onReady;
+const readyEnabled = data.onReadyEnabled !== false;
+
+function safeOutput(name) {
+  return name && name !== data.onFirstConsent && name !== data.onChange &&
+    name !== 'cookieconsent_ready' && name.indexOf('gtm.') !== 0;
+}
+
+function emit(name, state, explicit, cookie) {
+  const message = {event: name, consent_explicit: explicit};
+  mappings.forEach(m => { message[m.gtmCategory] = state[m.gtmCategory]; });
+  if (cookie) {
+    message.consent_id = cookie.consentId;
+    message.consent_timestamp = cookie.consentTimestamp;
+    message.last_consent_timestamp = cookie.lastConsentTimestamp;
+  }
+  createQueue('dataLayer')(message);
+}
+
 function synchronise() {
   if (!mappings.length) return;
-  if (!storage.getItem('defaults')) {
-    const defaults = {};
-    mappings.forEach(m => { defaults[m.gtmCategory] = 'denied'; });
+  // Template storage is shared. Never skip defaults for a newly mapped type.
+  const defaults = {};
+  let needsDefaults = false;
+  mappings.forEach(m => {
+    if (!storage.getItem('default.' + m.gtmCategory)) {
+      defaults[m.gtmCategory] = 'denied';
+      needsDefaults = true;
+    }
+  });
+  if (needsDefaults) {
     const wait = makeNumber(data.wait_for_update);
     if (wait > 0) defaults.wait_for_update = wait;
     setDefaults(defaults);
-    storage.setItem('defaults', true);
+    mappings.forEach(m => { storage.setItem('default.' + m.gtmCategory, true); });
+  }
+  if (!storage.getItem('settings')) {
+    storage.setItem('settings', true);
     gtagSet({
       url_passthrough: data.url_passthrough || false,
       ads_data_redaction: data.ads_data_redaction || false
@@ -225,31 +277,38 @@ function synchronise() {
   if (getType(valid) !== 'boolean' || !prefs ||
       getType(prefs.acceptedCategories) !== 'array' || !categories) return;
 
-  const previous = storage.getItem('last');
+  const previous = storage.getItem('last') || {};
   const state = {};
-  let changed = !previous;
+  let changed = false;
   mappings.forEach(m => {
     const category = categories[m.ccCategory];
     const granted = category && (category.readOnly === true ||
       prefs.acceptedCategories.indexOf(m.ccCategory) !== -1);
     state[m.gtmCategory] = granted ? 'granted' : 'denied';
-    if (previous && previous[m.gtmCategory] !== state[m.gtmCategory]) changed = true;
+    if (previous[m.gtmCategory] !== state[m.gtmCategory]) changed = true;
   });
   if (changed) {
-    storage.setItem('last', state);
     update(state);
+    mappings.forEach(m => { previous[m.gtmCategory] = state[m.gtmCategory]; });
+    storage.setItem('last', previous);
   }
 
-  if (valid && data.onUpdateEnabled && (first || (change && changed))) {
+  // GTM processes the consent command before the queued dataLayer event.
+  if (readyEnabled && safeOutput(readyName) && !storage.getItem('readySent') &&
+      !(data.onUpdateEnabled && readyName === data.onUpdate)) {
+    storage.setItem('readySent', true);
+    emit(readyName, state, valid);
+  }
+
+  if (valid && data.onUpdateEnabled && safeOutput(data.onUpdate) &&
+      (first || (change && changed))) {
     const cookie = call('CookieConsent.getCookie') || {};
-    const message = {
-      event: data.onUpdate,
-      consent_id: cookie.consentId,
-      consent_timestamp: cookie.consentTimestamp,
-      last_consent_timestamp: cookie.lastConsentTimestamp
-    };
-    mappings.forEach(m => { message[m.gtmCategory] = state[m.gtmCategory]; });
-    createQueue('dataLayer')(message);
+    const decision = cookie.consentId + ':' + cookie.lastConsentTimestamp;
+    if (cookie.consentId && cookie.lastConsentTimestamp) {
+      if (storage.getItem('decision') === decision) return;
+      storage.setItem('decision', decision);
+    }
+    emit(data.onUpdate, state, true, cookie);
   }
 }
 
@@ -295,7 +354,7 @@ ___WEB_PERMISSIONS___
                   },
                   {
                     "type": 8,
-                    "boolean": true
+                    "boolean": false
                   },
                   {
                     "type": 8,
@@ -326,7 +385,7 @@ ___WEB_PERMISSIONS___
                   },
                   {
                     "type": 8,
-                    "boolean": true
+                    "boolean": false
                   },
                   {
                     "type": 8,
@@ -357,7 +416,7 @@ ___WEB_PERMISSIONS___
                   },
                   {
                     "type": 8,
-                    "boolean": true
+                    "boolean": false
                   },
                   {
                     "type": 8,
@@ -388,7 +447,7 @@ ___WEB_PERMISSIONS___
                   },
                   {
                     "type": 8,
-                    "boolean": true
+                    "boolean": false
                   },
                   {
                     "type": 8,
@@ -419,7 +478,7 @@ ___WEB_PERMISSIONS___
                   },
                   {
                     "type": 8,
-                    "boolean": true
+                    "boolean": false
                   },
                   {
                     "type": 8,
@@ -450,7 +509,7 @@ ___WEB_PERMISSIONS___
                   },
                   {
                     "type": 8,
-                    "boolean": true
+                    "boolean": false
                   },
                   {
                     "type": 8,
@@ -481,7 +540,7 @@ ___WEB_PERMISSIONS___
                   },
                   {
                     "type": 8,
-                    "boolean": true
+                    "boolean": false
                   },
                   {
                     "type": 8,

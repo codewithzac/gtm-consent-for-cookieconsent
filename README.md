@@ -103,48 +103,32 @@ The optional `consent_update` event includes `consent_id`, the original decision
 6. Click the **Add** button at the top-right
 7. Click the **Save** button at the top-right
 
-## Create Consent Update trigger *(optional)*
-If you have consent logging requirements, or tags that need to respond to consent changes on the page:
-1. Navigate to the **Triggers** menu, click the **New** button
-2. Give the trigger a name - e.g., `Consent Update`
-3. Click into **Trigger Configuration**, then select **Custom Event** from the Other section
-4. Enter `consent_update` into the **Event name** box
-5. Click the **Save** button at the top-right
+## Choosing a page-view trigger
 
-## Create Consent Type variable and All Pages - Explicit Consent trigger *(optional)*
-If you have tags that need to behave differently on page load for default consent vs. consent updates (typically needed if the default consent is granted, but you only want to fire a tag if the user actually saves that preference as well) - you'll need to create a **Custom JavaScript** variable and trigger. Sadly, this doesn't work in a template, as it reads the `google_tag_data` global object.
-### Variable
-1. Navigate to the **Variables** menu
-2. In the **User-Defined Variables** section, click the **New** button
-3. Give the variable a name - e.g., `Consent Type`
-4. Click into **Variable Configuration**, then select **Custom JavaScript**
-5. Paste the code below, then click the **Save** button at the top-right
+Use one consent tag per container with all mappings, both input triggers and **Once per event**. Keep its event names distinct. Leave the website's `cookieconsent_ready` event in place. Do not add the template's output events to its own triggers.
 
-```javascript
-function() {
-  var tagData = window.google_tag_data;
-  if (!tagData.ics) return;
-  if (tagData.ics.usedUpdate) return 'explicit';
-  if (tagData.ics.usedDefault) return 'implicit';
-}
-```
-### Trigger
-1. Navigate to the **Triggers** menu, click the **New** button
-2. Give the trigger a name - e.g., `All Pages - Explicit Consent`
-3. Click into **Trigger Configuration**, then select **Page View** from the Page View section
-4. Choose **Some Page Views**
-5. In the first drop down, choose **Consent Type**
-6. In the second drop down, choose **equals**
-7. In the text box, enter `explicit`
-8. Click the **Save** button at the top-right
+| Event | Source | Purpose |
+| --- | --- | --- |
+| `cookieconsent_ready` | Website | Tell the consent tag to check CookieConsent. Other tags on this event may still see earlier consent. |
+| `consent_ready` | Template | Run downstream checks once per page after the initial Google consent update, including when all types remain denied. |
+| `consent_update` | Template | Respond to the first explicit decision or a later change to mapped consent. Restoring a saved choice does not generate this event. |
 
-## Next steps
-Before publishing, test your configuration carefully to make sure everything works:
-- Check each of your tags for Advanced Settings > Consent Settings, to make sure that consent is configured appropriately
-- If you created the **Consent Update** trigger above, consider which tags need this added to their Triggering section, if any
-- If you created the **All Pages - Explicit Consent** trigger above, consider which tags need this added to their Triggering section, if any
-- Use GTM's Preview Mode to ensure that tags are being blocked / updated according to the user consent preferences and tag settings
-- Test as many different consent flows as possible: no consent set, consent choices set, consent choices updated
+Both output events are independently configurable under **Consent Events**. When upgrading, check that **Enable Consent Ready Events** is selected and review existing custom event triggers for collisions. Each output includes the mapped Google states and the boolean `consent_explicit`. A saved rejection also counts as explicit. Always check the required consent types.
+
+### Google tags using Advanced Consent Mode
+
+Keep the Google tag on **Initialisation – All Pages** with its built-in consent handling if your site permits cookieless measurement. Avoid adding another automatic page view on the consent events.
+
+### Tags that must wait for granted consent
+
+A regular **All Pages** trigger can run before preferences are available. The 500 ms wait does not defer every GTM tag. For a tag that should run once per full page after consent is granted, try the following in Preview.
+
+1. Create a **Custom Event** trigger with **Use regex matching** and `^(consent_ready|consent_update)$`. Adjust for renamed events and enable both outputs.
+2. Replace the downstream tag's All Pages trigger with this trigger. Under **Consent Settings**, require the relevant consent types, such as `analytics_storage`. Choose **Once per page** on this downstream tag.
+3. If a recorded decision is required, also add a **Some Custom Events** condition requiring a Data Layer Variable named `consent_explicit` to equal `true`. Keep the consent checks from step 2.
+4. Verify the actual tag fires once for a returning grant, stays blocked on denial and can fire on a later grant in the same page. Confirm subsequent changes do not duplicate the page view. Check the network request as well as the trigger.
+
+For logging a visitor decision, use only `consent_update`. For single-page apps, handle subsequent virtual page views separately.
 
 ## Verify readiness in Tag Assistant
 
