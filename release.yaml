@@ -1,0 +1,14 @@
+version: "0.4.0"
+title: "CookieConsent readiness and regional consent"
+prerelease: false
+notes: |
+  **Upgrading from v0.3.0 requires configuration changes.** Use CookieConsent 3.2.0 or later. Import the attached `template.tpl` and update every active profile before publishing your GTM workspace.
+
+  Follow the [migration instructions](https://github.com/codewithzac/gtm-consent-for-cookieconsent/blob/v0.4.0/README.md#upgrade-and-initialisation). Keep both the Consent Initialisation trigger and the custom events trigger.
+
+  - Google Consent Mode follows the active CookieConsent profile, native GPC handling and saved visitor choices.
+  - Mapped consent types start denied and synchronise when CookieConsent is ready, including after the 500 ms wait.
+  - Use `consent_ready` for initial consent and `consent_update` for explicit decisions. Both include the consent mode and explicit choice status.
+  - Removes direct cookie and localStorage permissions and includes 20 native GTM tests.
+
+  The Community Template Gallery submission is pending. This release is for manual import.

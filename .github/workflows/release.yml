@@ -1,0 +1,47 @@
+name: Release GTM template
+
+on:
+  push:
+    branches: [main]
+    paths: [release.yaml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-gtm-template
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main' && github.repository == 'codewithzac/gtm-consent-for-cookieconsent'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: node tests/readiness.cjs
+      - name: Validate release and template, then exercise embedded scenarios
+        run: |
+          /usr/bin/python3 -c 'import yaml' || sudo apt-get install -y python3-yaml
+          /usr/bin/python3 tests/release.py
+          /usr/bin/python3 tests/release.py --check-template
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check YAML support
+        run: /usr/bin/python3 -c 'import yaml' || sudo apt-get install -y python3-yaml
+      - name: Publish the verified main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /usr/bin/python3 tests/release.py --publish

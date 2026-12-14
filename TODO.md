@@ -17,3 +17,11 @@
 5. Submit the repository URL in the Community Template Gallery using the publisher’s GitHub account. Monitor GitHub Issues during review.
 
 For later updates, prepend a version with the new template commit and change notes. Keep previously published entries and check that each referenced commit contains the intended template.
+
+## GitHub releases before v1.0.0
+
+A push that changes `release.yaml` on `main` requests publication. Edit the version, title, prerelease flag and Markdown notes together only when ready to publish. Use a unique quoted version such as `"0.4.0"`. A prerelease uses the same numeric tag format and must also have a new version. Do not reuse tags.
+
+The workflow runs the readiness tests, validates the export and runs the embedded scenarios under Node. Continue to test in GTM before a release. A successful run publishes the checked commit and attaches `template.tpl`. GitHub supplies the job token. No personal access token is required. The workflow neither edits Gallery metadata nor submits to the Gallery.
+
+If a run fails before creating a tag, fix the issue and select **Actions → Release GTM template → Run workflow** on main. If a tag or draft already exists, inspect it first. The workflow will not replace it. Versions from 1.0.0 onwards are blocked in `tests/release.py` until the maintainer completes the documentation review and explicitly lifts the hold.
