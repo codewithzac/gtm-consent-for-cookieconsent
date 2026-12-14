@@ -113,7 +113,9 @@ Use one consent tag per container with all mappings, both input triggers and **O
 | `consent_ready` | Template | Run downstream checks once per page after the initial Google consent update, including when all types remain denied. |
 | `consent_update` | Template | Respond to the first explicit decision or a later change to mapped consent. Restoring a saved choice does not generate this event. |
 
-Both output events are independently configurable under **Consent Events**. When upgrading, check that **Enable Consent Ready Events** is selected and review existing custom event triggers for collisions. Each output includes the mapped Google states and the boolean `consent_explicit`. A saved rejection also counts as explicit. Always check the required consent types.
+Both output events are independently configurable under **Consent Events**. When upgrading, check that **Enable Consent Ready Events** is selected and review existing custom event triggers for collisions. Both events carry the mapped Google states, the active CookieConsent profile’s `consent_mode` (`opt-in` or `opt-out`) and the boolean `consent_explicit`. Mode describes the profile, not the visitor’s choice.
+
+When CookieConsent reports a valid choice, both events also include `consent_id`, `consent_timestamp` and `last_consent_timestamp`. This includes a saved rejection. With no valid choice, including GPC-only defaults, the template omits all three fields. A returning visitor’s ID can appear on every page. Check the relevant consent types before sending any data to a destination. Use `consent_update` alone to log new decisions without counting page loads.
 
 ### Google tags using Advanced Consent Mode
 

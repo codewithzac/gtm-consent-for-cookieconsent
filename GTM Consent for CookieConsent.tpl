@@ -235,7 +235,11 @@ function safeOutput(name) {
 }
 
 function emit(name, state, explicit, cookie) {
-  const message = {event: name, consent_explicit: explicit};
+  const message = {
+    event: name,
+    consent_explicit: explicit,
+    consent_mode: call('CookieConsent.getConfig', 'mode')
+  };
   mappings.forEach(m => { message[m.gtmCategory] = state[m.gtmCategory]; });
   if (cookie) {
     message.consent_id = cookie.consentId;
@@ -294,15 +298,18 @@ function synchronise() {
   }
 
   // GTM processes the consent command before the queued dataLayer event.
-  if (readyEnabled && safeOutput(readyName) && !storage.getItem('readySent') &&
-      !(data.onUpdateEnabled && readyName === data.onUpdate)) {
+  const sendReady = readyEnabled && safeOutput(readyName) && !storage.getItem('readySent') &&
+      !(data.onUpdateEnabled && readyName === data.onUpdate);
+  const sendUpdate = valid && data.onUpdateEnabled && safeOutput(data.onUpdate) &&
+    (first || (change && changed));
+  if (!sendReady && !sendUpdate) return;
+  const cookie = valid ? (call('CookieConsent.getCookie') || {}) : undefined;
+  if (sendReady) {
     storage.setItem('readySent', true);
-    emit(readyName, state, valid);
+    emit(readyName, state, valid, cookie);
   }
 
-  if (valid && data.onUpdateEnabled && safeOutput(data.onUpdate) &&
-      (first || (change && changed))) {
-    const cookie = call('CookieConsent.getCookie') || {};
+  if (sendUpdate) {
     const decision = cookie.consentId + ':' + cookie.lastConsentTimestamp;
     if (cookie.consentId && cookie.lastConsentTimestamp) {
       if (storage.getItem('decision') === decision) return;

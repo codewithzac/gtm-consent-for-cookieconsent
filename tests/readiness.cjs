@@ -11,14 +11,16 @@ assert.equal(wait.defaultValue, 500);
 const permissions = JSON.parse(section('WEB_PERMISSIONS')).map(p => p.instance.key.publicId);
 assert(!permissions.includes('get_cookies') && !permissions.includes('access_local_storage'));
 
-function page(ready, accepted, valid, options = {}) {
+function page(ready, accepted, valid, options = {}, mode = 'opt-in') {
   const output = [];
   let timestamp = 'first';
   const defaults = [], updates = [], events = [], store = new Map();
   const api = {
     templateStorage: {getItem: k => store.get(k), setItem: (k,v) => store.set(k,v)},
     copyFromWindow: name => name === 'cookieConsentReady' && ready,
-    callInWindow: name => {
+    callInWindow: (name, field) => {
+      if (name === 'CookieConsent.getCookie') assert.equal(valid, true);
+      if (name === 'CookieConsent.getConfig' && field === 'mode') return mode;
       assert(ready);
       return {
         'CookieConsent.getConfig': {marketing: {enabled:true}, analytics: {enabled:true}, necessary: {enabled:true, readOnly:true}},
@@ -97,11 +99,18 @@ function page(ready, accepted, valid, options = {}) {
   assert.equal(late.events.length, 3);
   assert.equal(late.events[1].consent_timestamp, 'original');
   assert.equal(late.events[1].last_consent_timestamp, 'latest');
-  const optOut = page(true, ['analytics'], false);
+  const optOut = page(true, ['analytics'], false, {}, 'opt-out');
+  const rejected = page(true, ['necessary'], true, {}, 'opt-out');
+  assert.equal(rejected.output[0].analytics_storage, 'denied');
+  assert.equal(late.events[1].consent_mode, 'opt-in');
+
   assert.equal(optOut.updates[0].analytics_storage, 'granted');
-  for (const current of [early, optIn, optOut, late]) {
+  for (const current of [early, optIn, optOut, late, rejected]) {
+    const explicit = current === early || current === rejected;
+    const mode = current === optOut || current === rejected ? 'opt-out' : 'opt-in';
+    const metadata = explicit ? {consent_id:'test', consent_timestamp:'original', last_consent_timestamp:'first'} : {};
     assert.deepEqual(current.output.filter(e => e.event === 'consent_ready'),
-      [{event:'consent_ready', consent_explicit: current === early, ...current.updates[0]}]);
+      [{event:'consent_ready', consent_explicit: explicit, consent_mode: mode, ...metadata, ...current.updates[0]}]);
   }
   assert.deepEqual(late.output.map(e => e.event), ['consent_ready', 'consent_update', 'consent_update', 'consent_update']);
   const same = page(true, ['analytics'], false);
