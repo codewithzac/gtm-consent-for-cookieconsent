@@ -1,0 +1,5 @@
+homepage: "https://github.com/codewithzac/gtm-consent-for-cookieconsent"
+documentation: "https://github.com/codewithzac/gtm-consent-for-cookieconsent/blob/2ded668a8243693b65e7be57747e8c00f725ecc7/README.md"
+versions:
+  - sha: 2ded668a8243693b65e7be57747e8c00f725ecc7
+    changeNotes: "Initial Gallery candidate. Synchronises Google Consent Mode with CookieConsent 3.2.0 or later and publishes optional readiness and decision events."
